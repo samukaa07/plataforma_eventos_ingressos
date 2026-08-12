@@ -1,0 +1,60 @@
+services:
+
+  # ── Banco de dados ─────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: eventos_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: eventos_db
+      POSTGRES_USER: eventos
+      POSTGRES_PASSWORD: eventos123
+    ports:
+      - "5432:5432"
+    volumes:
+      - eventos_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eventos -d eventos_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── Back-end Spring Boot ───────────────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: eventos_backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/eventos_db
+      DB_USER: eventos
+      DB_PASSWORD: eventos123
+      JWT_SECRET: desafio-eventos-troque-este-segredo-em-producao-0123456789
+      JWT_EXPIRATION_MINUTES: 120
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      RESERVA_EXPIRACAO_MINUTOS: 15
+      # O front-end e o back-end compartilham o mesmo host (nginx proxy),
+      # então a URL de compartilhamento de ingresso usa a porta 80.
+      FRONTEND_URL: http://localhost
+      CORS_ALLOWED_ORIGINS: http://localhost
+    ports:
+      - "8080:8080"
+
+  # ── Front-end React (nginx) ────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: eventos_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+
+volumes:
+  eventos_pgdata:
